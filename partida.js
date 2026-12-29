@@ -14,13 +14,14 @@
 
   /* Som. Vem ligado, mas o navegador só libera áudio depois de um toque, clique ou tecla. */
   const trechos = {achou:[.12,3.25], bipe:[3.43,1.05], pessoa:[4.55,.2], tique:[4.82,.1], valeu:[5,2.1]};
-  let audio, volume, gravacao, mudo = false, avisou = false;
+  let audio, volume, gravacao, mudo = false, avisou = false, comecou = false;
   try {
     audio = new (window.AudioContext || window.webkitAudioContext)();
     volume = audio.createGain();
     volume.gain.value = .5;
     volume.connect(audio.destination);
-    fetch('assets/partida.mp3').then(r => r.arrayBuffer()).then(b => audio.decodeAudioData(b,d => { gravacao = d; },() => {})).catch(() => {});
+    audio.onstatechange = () => chega();
+    fetch('assets/partida.mp3').then(r => r.arrayBuffer()).then(b => audio.decodeAudioData(b,d => { gravacao = d; chega(); },() => {})).catch(() => {});
   } catch { audio = null; }
   function toca(nome) {
     if (!gravacao || mudo || audio.state !== 'running') return;
@@ -28,7 +29,12 @@
     fonte.buffer = gravacao;
     fonte.connect(volume);
     fonte.start(0,...trechos[nome]);
+  }
+  // O aviso de chegada toca uma vez, assim que o arquivo baixou e o navegador liberou o som.
+  function chega() {
+    if (avisou || mudo || !comecou || saiu || prontos === 10 || !gravacao || audio.state !== 'running') return;
     avisou = true;
+    toca('achou');
   }
   // Com o áudio bloqueado, resume() pode nunca responder. A tela não espera mais que isto.
   const libera = () => audio && audio.state !== 'running'
@@ -68,8 +74,8 @@
   document.addEventListener('DOMContentLoaded',() => { if (!saiu) isola(true); },{once:true});
 
   if (!audio) som.remove();
-  // Primeiro toque ainda no começo da contagem: solta o aviso de chegada que o navegador segurou.
-  const desperta = () => libera().then(() => { if (!avisou && !aceita && restam > 2) toca('achou'); });
+  // Primeiro clique, toque ou tecla: solta na hora o aviso de chegada que o navegador segurou.
+  const desperta = () => libera().then(chega);
 
   function conta1() {
     restam--;
@@ -89,7 +95,8 @@
     clearTimeout(relogio);
     tela.classList.add('aceita');
     if (tela.contains(document.activeElement)) tela.focus({preventScroll:true});
-    libera().then(acende);
+    // Quem aceita sem ter ouvido a chegada ouve agora, junto com o aceite.
+    libera().then(() => { chega(); acende(); });
     relogio = setTimeout(proximo,ritmo[1]);
   }
   // Nove entram logo. O décimo espera a página: até lá, fica 9 de 10 e um tique por segundo.
@@ -139,12 +146,13 @@
     som.setAttribute('aria-pressed',!mudo);
     if (!mudo) desperta();
   });
-  tela.addEventListener('click',e => { if (!som.contains(e.target)) desperta(); });
+  // O botão do mouse já libera o som ao descer, antes do clique completo.
+  for (const tipo of ['pointerdown','click']) tela.addEventListener(tipo,e => { if (!som.contains(e.target)) desperta(); });
   addEventListener('keydown',tecla,true);
   function comeca() {
     limite = setTimeout(() => { carregada = true; },LIMITE);
-    libera();
-    setTimeout(() => { if (!avisou) toca('achou'); },250);
+    comecou = true;
+    desperta();
     relogio = setTimeout(conta1,1000);
   }
   // Aberta em segundo plano ou adiantada pelo navegador, a contagem espera a pessoa chegar.

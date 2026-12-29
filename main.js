@@ -21,7 +21,8 @@ document.addEventListener('focusin',event => {
   if (!links.contains(event.target) && !menu.contains(event.target)) toggleMenu(false);
 });
 
-// Cada cena 3D toca só enquanto aparece na tela e tem o próprio botão de pausa.
+// As cenas 3D rodam em loop sem parar, mesmo com as animações do sistema desligadas.
+// Só o botão de pausa, a economia de dados ou a saída da tela interrompem.
 function setupScene(area) {
   const video = area.querySelector('.lan-video');
   const toggle = area.querySelector('.lan-toggle');
@@ -30,10 +31,12 @@ function setupScene(area) {
 
   let inView = false;
   let manualChoice = null;
+  // Religa o vídeo que o navegador pausou por conta própria.
+  const guard = setInterval(() => syncPlayback(), 1000);
   const observer = new IntersectionObserver(([entry]) => {
     inView = entry.isIntersecting;
     syncPlayback();
-  });
+  }, {rootMargin:'50% 0px'});
 
   function updateControl() {
     toggle.classList.toggle('playing', !video.paused);
@@ -43,28 +46,20 @@ function setupScene(area) {
   }
 
   function syncPlayback() {
-    const wantsMotion = manualChoice ?? !(reduced.matches || navigator.connection?.saveData);
+    const wantsMotion = manualChoice ?? !navigator.connection?.saveData;
     if (!inView || document.hidden || !wantsMotion) {
       video.pause();
     } else if (video.paused) {
-      video.play().catch(error => {
-        // Uma pausa ao sair da tela pode cancelar a promessa de play.
-        if (error.name === 'AbortError') return;
-        manualChoice = false;
-        updateControl();
-      });
+      // Se o navegador recusar agora, a próxima conferência ou o próximo toque tentam de novo.
+      video.play().catch(updateControl);
     }
-  }
-
-  function onPreferenceChange() {
-    if (reduced.matches && manualChoice) manualChoice = null;
-    syncPlayback();
   }
 
   function showPoster() {
     observer.disconnect();
     document.removeEventListener('visibilitychange', syncPlayback);
-    reduced.removeEventListener('change', onPreferenceChange);
+    document.removeEventListener('pointerdown', syncPlayback);
+    clearInterval(guard);
     toggle.hidden = true;
     const poster = new Image(video.width, video.height);
     poster.className = 'lan-video';
@@ -82,7 +77,7 @@ function setupScene(area) {
     syncPlayback();
   });
   document.addEventListener('visibilitychange', syncPlayback);
-  reduced.addEventListener('change', onPreferenceChange);
+  document.addEventListener('pointerdown', syncPlayback);
   toggle.hidden = false;
   observer.observe(video);
 }
